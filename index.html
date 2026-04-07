@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Luna Pro - Misión Tierra</title>
+
+<style>
+body { margin: 0; overflow: hidden; background: #000; touch-action: none; cursor: grab; }
+body:active { cursor: grabbing; }
+canvas { display: block; }
+
+#mensaje {
+    position: absolute;
+    top: 40px;
+    width: 100%;
+    text-align: center;
+    color: #ffffff;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 24px;
+    letter-spacing: 4px;
+    font-weight: 300;
+    text-transform: uppercase;
+    text-shadow: 0 0 15px rgba(255,255,255,0.6);
+    z-index: 10;
+    pointer-events: none;
+}
+
+#btnAccion {
+    position: absolute;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 16px 45px;
+    font-size: 13px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    background: rgba(255, 255, 255, 0.05);
+    color: white;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    border-radius: 4px;
+    cursor: pointer;
+    z-index: 20;
+    transition: all 0.4s cubic-bezier(0.2, 1, 0.3, 1);
+    backdrop-filter: blur(8px);
+}
+
+#btnAccion:hover {
+    background: white;
+    color: black;
+    transform: translateX(-50%) scale(1.05);
+    box-shadow: 0 0 30px rgba(255,255,255,0.5);
+}
+
+#flash {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background: white;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 30;
+    transition: opacity 0.5s;
+}
+</style>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+
+<body>
+
+<div id="mensaje">Destino: Tierra</div>
+<button id="btnAccion">Iniciar Descenso</button>
+<div id="flash"></div>
+
+<script>
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 1000);
+camera.position.z = 12;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+const loader = new THREE.TextureLoader();
+
+// --- ASTROS ---
+
+// LUNA (Fondo interactivo)
+const moonTexture = loader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/moon_1024.jpg');
+const moon = new THREE.Mesh(
+    new THREE.SphereGeometry(2.5, 64, 64),
+    new THREE.MeshStandardMaterial({ map: moonTexture, roughness: 0.9 })
+);
+scene.add(moon);
+
+// TIERRA (Objetivo del salto)
+const earthTexture = loader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/earth_atmos_2048.jpg');
+const earth = new THREE.Mesh(
+    new THREE.SphereGeometry(1.2, 64, 64),
+    new THREE.MeshStandardMaterial({ map: earthTexture, metalness: 0.1, roughness: 0.5 })
+);
+// Posición inicial
+earth.position.set(8, 2, -10);
+scene.add(earth);
+
+// Atmósfera de la Tierra (Efecto de brillo azulado)
+const earthGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(1.3, 64, 64),
+    new THREE.MeshBasicMaterial({ color: 0x2255ff, transparent: true, opacity: 0.3, side: THREE.BackSide })
+);
+earth.add(earthGlow);
+
+// ESTRELLAS
+const starsGeo = new THREE.BufferGeometry();
+const starCount = 5000;
+const posArray = new Float32Array(starCount * 3);
+for(let i=0; i < starCount * 3; i++) {
+    posArray[i] = (Math.random() - 0.5) * 1000;
+}
+starsGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+const starsMat = new THREE.PointsMaterial({ size: 0.8, color: 0xffffff, transparent: true });
+const stars = new THREE.Points(starsGeo, starsMat);
+scene.add(stars);
+
+// LUZ
+scene.add(new THREE.AmbientLight(0x333333));
+const sunLight = new THREE.DirectionalLight(0xffffff, 1.6);
+sunLight.position.set(10, 10, 10);
+scene.add(sunLight);
+
+// --- INTERACCIÓN Y MOVIMIENTO ---
+
+let targetX = 0, targetY = 0;
+let currentMouseX = 0, currentMouseY = 0;
+
+const handleMove = (x, y) => {
+    targetX = (x / window.innerWidth) * 2 - 1;
+    targetY = (y / window.innerHeight) * 2 - 1;
+};
+
+window.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+window.addEventListener('touchmove', (e) => handleMove(e.touches[0].clientX, e.touches[0].clientY));
+
+let iniciandoSalto = false;
+let factorSalto = 0;
+const flash = document.getElementById("flash");
+
+document.getElementById("btnAccion").addEventListener("click", () => {
+    iniciandoSalto = true;
+    document.getElementById("btnAccion").style.opacity = "0";
+    document.getElementById("mensaje").innerText = "Entrando en atmósfera...";
+    setTimeout(() => document.getElementById("btnAccion").style.display = "none", 400);
+});
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    // Rotación constante de astros
+    moon.rotation.y += 0.001;
+    earth.rotation.y += 0.005;
+
+    if (!iniciandoSalto) {
+        // MOVIMIENTO PRO: Suavizado e Inercia
+        currentMouseX += (targetX - currentMouseX) * 0.05;
+        currentMouseY += (targetY - currentMouseY) * 0.05;
+
+        // Paralaje de cámara
+        camera.position.x += (-currentMouseX * 4 - camera.position.x) * 0.05;
+        camera.position.y += (currentMouseY * 3 - camera.position.y) * 0.05;
+        camera.lookAt(0, 0, 0);
+
+        // Órbita lenta de la Tierra
+        const time = Date.now() * 0.0003;
+        earth.position.x = Math.cos(time) * 10;
+        earth.position.y = Math.sin(time * 0.5) * 2;
+        earth.position.z = Math.sin(time) * 10 - 5;
+        
+        // Estrellas estáticas
+        stars.position.x = currentMouseX * 2;
+        stars.position.y = -currentMouseY * 2;
+
+    } else {
+        // --- EL SALTO HACIA LA TIERRA ---
+        factorSalto += 0.001; // Aceleración del salto
+        
+        // 1. La cámara mira fijamente a la Tierra
+        camera.lookAt(earth.position);
+
+        // 2. Movimiento tipo "Lerp" agresivo hacia la posición de la Tierra
+        // Nos acercamos a la posición de la Tierra pero manteniendo un pequeño desfase para el impacto visual
+        camera.position.lerp(new THREE.Vector3(
+            earth.position.x, 
+            earth.position.y, 
+            earth.position.z + 1.5 // Frenamos justo antes de chocar con el centro
+        ), factorSalto);
+
+        // 3. Efecto visual de velocidad
+        starsMat.size += 0.1;
+        stars.position.z += 15; // Estrellas volando hacia atrás
+        
+        // 4. Activación del Flash blanco por cercanía
+        const distancia = camera.position.distanceTo(earth.position);
+        if (distancia < 4) {
+            flash.style.opacity = 1;
+        }
+
+        // 5. Redirección final
+        if (distancia < 1.8) {
+            window.location.href = "segunda.html";
+        }
+    }
+
+    renderer.render(scene, camera);
+}
+
+animate();
+
+window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+
+</body>
+</html>
